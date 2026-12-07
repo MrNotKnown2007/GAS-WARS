@@ -49,9 +49,9 @@
   user-select: none;
 }
 .title-figures .title-hero {
-  left: 39%;
+  left: 38%;
   bottom: 10%;
-  height: 64%;
+  height: 51%;
   transform-origin: 50% 90%;
   filter: drop-shadow(0 10px 12px #160e1ed0) drop-shadow(0 0 14px #b4e87824);
   animation: title-hero-breath 5.2s ease-in-out infinite;
@@ -59,7 +59,7 @@
 .title-figures .title-boss {
   right: 0;
   bottom: 10%;
-  height: 70%;
+  height: 55%;
   transform-origin: 50% 94%;
   filter: drop-shadow(0 12px 17px #100a1a) drop-shadow(0 0 19px #e8ad682d);
   animation: title-boss-breath 6.4s ease-in-out infinite;
@@ -99,13 +99,6 @@
   color: #d3ef94;
   font-style: normal;
   text-shadow: 0 2px #6c8549, 0 9px 23px #120b1a;
-}
-.title-wordmark h1 span {
-  display: block;
-  margin: 14px 0 0;
-  font: 900 clamp(12px, 1.55vw, 22px)/1.1 "Segoe UI", sans-serif;
-  letter-spacing: .31em;
-  color: #f0c1a8;
 }
 .menu-buttons {
   display: grid;
@@ -189,8 +182,8 @@ body[data-screen="exit"] .title-figures img { animation-play-state: paused; }
 .quick-panel-body { min-height: 135px; }
 
 @media (max-width: 950px) {
-  .title-figures .title-hero { left: 38%; height: 57%; }
-  .title-figures .title-boss { right: 0; height: 65%; }
+  .title-figures .title-hero { left: 39%; height: 42%; }
+  .title-figures .title-boss { right: 0; height: 47%; }
   .title-stage::before { background: linear-gradient(90deg, #191124f8, #21152fd1 31%, #1d142c28 76%), linear-gradient(0deg, #1a1025b3, transparent 43%); }
 }
 @media (max-width: 630px) {
@@ -205,15 +198,14 @@ body[data-screen="exit"] .title-figures img { animation-play-state: paused; }
     background: linear-gradient(0deg, #1b112bee 0%, #21152ac9 43%, #1d142833 68%, #1f133559),
       linear-gradient(90deg, #22182d60, transparent 65%);
   }
-  .title-figures .title-hero { left: -8%; top: 17%; bottom: auto; height: clamp(178px, 36%, 310px); }
-  .title-figures .title-boss { right: -9%; top: 12%; bottom: auto; height: clamp(206px, 41%, 345px); }
+  .title-figures .title-hero { left: -8%; top: 20%; bottom: auto; height: clamp(150px, 27%, 225px); }
+  .title-figures .title-boss { right: -8%; top: 16%; bottom: auto; height: clamp(170px, 29%, 245px); }
   .title-figures .title-gas { right: 4%; top: 36%; bottom: auto; height: 18%; }
   .title-content { width: 100%; margin-left: 0; padding: 0 22px 23px; }
   .title-wordmark { margin-bottom: 13px; }
   .title-skull { display: none; }
   .title-wordmark h1 { font-size: clamp(36px, 10.1vw, 67px); line-height: .88; text-shadow: 0 2px #8f699e, 0 7px 20px #0b0510; }
   .title-wordmark h1 em { display: inline; }
-  .title-wordmark h1 span { margin-top: 8px; font-size: clamp(10px, 3vw, 14px); }
   .menu-buttons { width: 100%; margin-top: 0; }
   .menu-button { min-height: 41px; font-size: 13px; }
   .menu-button.primary { min-height: 47px; font-size: 16px; }

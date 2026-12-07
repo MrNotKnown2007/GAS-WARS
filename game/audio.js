@@ -41,8 +41,8 @@
     { tones: [[330, 440, 0.26, 0.19, 'sine'], [554, 660, 0.27, 0.19, 'triangle', 0.1], [880, 880, 0.42, 0.13, 'sine', 0.2]], noise: [5700, 0.29, 0.07] },
   ];
   const settings = { master: 1, music: 0.45, sfx: 0.75, voiceVolume: 0.75, voices: true, musicTrack: 'josh' };
-  const musicStart = 120;
   const musicFile = 'Josh Wink - Dont Laugh.mp4';
+  const bundledMusic = { url: scriptUrl ? new URL(`../${musicFile}`, scriptUrl).href : musicFile, start: 120 };
   const fartClipLimit = 4;
   const mp3MimeTypes = new Set(['audio/mpeg', 'audio/mp3', 'audio/x-mp3', 'audio/mpeg3', 'audio/x-mpeg-3']);
   const gasProfiles = {
@@ -62,7 +62,8 @@
   let paused = false;
   let context, musicBus, effectBus, noiseBuffer;
   let world = 0, boss = false, beat = 0, nextBeat = 0;
-  let musicTrack, audioUnlocked = false, musicFailed = false, musicBlocked = false;
+  let musicTrack, activeMusic, customMusic, musicRevision = 0;
+  let audioUnlocked = false, musicFailed = false, musicBlocked = false;
   const gasSamples = new Map();
   const fartClips = [];
   let externalSource = 'fart.mp3', localSource, mediaFailed = false, playOrder = 0;
@@ -113,7 +114,7 @@
     if (Number.isFinite(sfx)) settings.sfx = inRange(sfx);
     if (Number.isFinite(voiceLevel)) settings.voiceVolume = inRange(voiceLevel);
     if (typeof voices === 'boolean') settings.voices = voices;
-    if (track === 'josh' || track === 'world') settings.musicTrack = track;
+    if (track === 'josh' || track === 'world' || track === 'custom') settings.musicTrack = track;
     syncMusic();
     syncGains();
     for (const { clip } of fartClips) clip.volume = effectsVolume();
@@ -179,52 +180,206 @@
     if (context) nextBeat = context.currentTime + 0.12;
   }
 
-  function failMusic() {
+  function failMusic(clip) {
+    if (clip && clip !== musicTrack) return;
+    if (activeMusic === customMusic && customMusic) {
+      customMusic.failed = true;
+      syncMusic();
+      syncGains();
+      return;
+    }
     musicFailed = true;
     musicTrack?.pause();
     if (context) nextBeat = context.currentTime + 0.05;
     syncGains();
   }
 
-  function createMusic() {
+  function createMusic({ url, start }) {
     if (!globalThis.Audio) return;
-    const url = scriptUrl ? new URL(`../${musicFile}`, scriptUrl).href : musicFile;
     const clip = new globalThis.Audio();
     clip.preload = 'metadata';
+    clip.loop = start === 0;
     clip.addEventListener('loadedmetadata', () => {
-      if (!(clip.duration > musicStart)) failMusic();
-      else if (clip.currentTime < musicStart) clip.currentTime = musicStart;
+      if (clip !== musicTrack) return;
+      if (!(clip.duration > start)) failMusic(clip);
+      else if (clip.currentTime < start) clip.currentTime = start;
     });
-    clip.addEventListener('error', failMusic);
+    clip.addEventListener('error', () => failMusic(clip));
     clip.addEventListener('ended', () => {
-      clip.currentTime = musicStart;
+      if (clip !== musicTrack) return;
+      clip.currentTime = start;
       syncMusic();
     });
     clip.src = url;
-    clip.currentTime = musicStart;
+    clip.currentTime = start;
     return clip;
   }
 
+  function disposeMedia(clip) {
+    clip?.pause();
+    if (clip?.removeAttribute) {
+      clip.removeAttribute('src');
+      clip.load();
+    }
+  }
+
   function syncMusic() {
+    const source = settings.musicTrack === 'custom' && customMusic && !customMusic.failed ? customMusic : bundledMusic;
+    if (settings.musicTrack !== 'world' && activeMusic !== source) {
+      const previous = musicTrack;
+      musicTrack = undefined;
+      disposeMedia(previous);
+      activeMusic = source;
+      musicFailed = false;
+      musicBlocked = false;
+    }
     if (!audioUnlocked) return;
     if (usesWorldMusic() || !musicVolume() || !visible()) {
       musicTrack?.pause();
       return;
     }
-    musicTrack ??= createMusic();
+    musicTrack ??= createMusic(activeMusic);
     if (!musicTrack) {
       failMusic();
       return;
     }
     musicTrack.volume = musicVolume() * 0.55;
     if (!musicTrack.paused) return;
-    musicTrack.play().catch(error => {
+    const clip = musicTrack;
+    clip.play().catch(error => {
+      if (clip !== musicTrack) return;
       if (error.name === 'NotAllowedError') {
         musicBlocked = true;
         syncGains();
       }
-      else if (error.name !== 'AbortError') failMusic();
+      else if (error.name !== 'AbortError') failMusic(clip);
     });
+  }
+
+  function musicStatus() {
+    return { name: customMusic?.name ?? '', persisted: customMusic?.persisted === true };
+  }
+
+  function musicStorage(mode, operation) {
+    return new Promise(resolve => {
+      const storeName = 'music';
+      let request;
+      try { request = globalThis.indexedDB?.open('p3000-local-media', 1); }
+      catch { resolve({ ok: false }); return; }
+      if (!request) { resolve({ ok: false }); return; }
+      let completed = false;
+      const finish = result => { completed = true; resolve(result); };
+      request.onupgradeneeded = () => request.result.createObjectStore(storeName);
+      request.onerror = request.onblocked = () => finish({ ok: false });
+      request.onsuccess = () => {
+        const db = request.result;
+        if (completed) { db.close(); return; }
+        try {
+          const transaction = db.transaction(storeName, mode);
+          const result = operation(transaction.objectStore(storeName));
+          transaction.oncomplete = () => { db.close(); finish({ ok: true, value: result.result }); };
+          transaction.onabort = () => { db.close(); finish({ ok: false }); };
+        } catch { db.close(); finish({ ok: false }); }
+      };
+    });
+  }
+
+  function validateMp3(file) {
+    const type = (file.type ?? '').split(';', 1)[0].toLowerCase();
+    const genericType = type === '' || type === 'application/octet-stream';
+    if (file.size === 0 || !(mp3MimeTypes.has(type) || (genericType && /\.mp3$/i.test(file.name ?? '')))) {
+      throw new TypeError('Выберите непустой файл MP3.');
+    }
+  }
+
+  async function prepareMusic(file) {
+    validateMp3(file);
+    if (!globalThis.Audio) throw new Error('Этот браузер не воспроизводит местные MP3.');
+    const url = URL.createObjectURL(file);
+    try {
+      await new Promise((resolve, reject) => {
+        const probe = new globalThis.Audio();
+        probe.preload = 'auto';
+        const failed = () => finish(new Error('Браузер не смог открыть выбранный MP3.'));
+        const timer = setTimeout(failed, 10000);
+        function finish(error) {
+          clearTimeout(timer);
+          probe.removeEventListener('loadedmetadata', ready);
+          probe.removeEventListener('loadeddata', ready);
+          probe.removeEventListener('error', failed);
+          disposeMedia(probe);
+          if (error) reject(error);
+          else resolve();
+        }
+        function ready() {
+          if (probe.duration > 0) finish();
+          else failed();
+        }
+        probe.addEventListener('loadedmetadata', ready);
+        probe.addEventListener('loadeddata', ready);
+        probe.addEventListener('error', failed);
+        probe.src = url;
+        probe.load();
+      });
+      return { url, start: 0, name: file.name || 'Свой MP3', persisted: false };
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
+  }
+
+  function adoptMusic(source) {
+    const previous = customMusic;
+    customMusic = source;
+    if (previous && activeMusic === previous && settings.musicTrack === 'world') {
+      const clip = musicTrack;
+      musicTrack = undefined;
+      activeMusic = undefined;
+      disposeMedia(clip);
+    }
+    syncMusic();
+    syncGains();
+    if (previous) URL.revokeObjectURL(previous.url);
+  }
+
+  async function setMusicFile(file) {
+    if (file != null) validateMp3(file);
+    const revision = ++musicRevision;
+    if (file == null) {
+      const saved = await musicStorage('readwrite', store => store.delete('custom'));
+      if (revision !== musicRevision) return musicStatus();
+      if (customMusic?.persisted && !saved.ok) throw new Error('Не удалось удалить сохранённый MP3.');
+      adoptMusic(undefined);
+      return musicStatus();
+    }
+    const source = await prepareMusic(file);
+    if (revision !== musicRevision) {
+      URL.revokeObjectURL(source.url);
+      return musicStatus();
+    }
+    adoptMusic(source);
+    const saved = await musicStorage('readwrite', store => store.put(file, 'custom'));
+    if (revision === musicRevision) {
+      source.persisted = saved.ok;
+      if (!saved.ok) await musicStorage('readwrite', store => store.delete('custom'));
+    }
+    return musicStatus();
+  }
+
+  async function restoreMusicFile() {
+    const revision = musicRevision;
+    if (customMusic) return musicStatus();
+    const saved = await musicStorage('readonly', store => store.get('custom'));
+    if (!saved.ok || !saved.value || revision !== musicRevision || customMusic) return musicStatus();
+    try {
+      const source = await prepareMusic(saved.value);
+      if (revision !== musicRevision || customMusic) URL.revokeObjectURL(source.url);
+      else {
+        source.persisted = true;
+        adoptMusic(source);
+      }
+    } catch { /* Leave the bundled soundtrack available when stored media no longer decodes. */ }
+    return musicStatus();
   }
 
   function schedule() {
@@ -275,11 +430,7 @@
   function setFartFile(file) {
     let nextSource;
     if (file != null) {
-      const type = (file.type ?? '').split(';', 1)[0].toLowerCase();
-      const genericType = type === '' || type === 'application/octet-stream';
-      if (file.size === 0 || !(mp3MimeTypes.has(type) || (genericType && /\.mp3$/i.test(file.name ?? '')))) {
-        throw new TypeError('Выберите непустой файл MP3.');
-      }
+      validateMp3(file);
       nextSource = globalThis.URL.createObjectURL(file);
     }
     stopFartClips();
@@ -458,5 +609,5 @@
 
   globalThis.document?.addEventListener('visibilitychange', syncPlayback);
 
-  game.Audio = { unlock, configure, setPaused, setWorld, play, speak, setFartFile };
+  game.Audio = { unlock, configure, setPaused, setWorld, play, speak, setFartFile, setMusicFile, restoreMusicFile, musicStatus };
 })();

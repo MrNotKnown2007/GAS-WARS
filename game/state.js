@@ -9,7 +9,7 @@
   const MAX_NUMBER = Number.MAX_SAFE_INTEGER;
   const UPGRADE_CAPS = { click: 200, critChance: 45, critPower: 65, speed: 35, skill: 100 };
   const GAS_IDS = new Set(["burst", "heavy", "poison", "jet"]);
-  const MUSIC_TRACKS = new Set(["josh", "world"]);
+  const MUSIC_TRACKS = new Set(["josh", "world", "custom"]);
 
   function record(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -78,7 +78,11 @@
     return {
       key: source.key, hp: bounded(source.hp), bossTime: source.bossTime === null ? null : bounded(source.bossTime, 0, 3600),
       counterBeat: integer(source.counterBeat, 0, 4), bossFailed: source.bossFailed === true, spawnDelay: bounded(source.spawnDelay, 0, 60),
-      farmKills: integer(source.farmKills, 0, 100000)
+      farmKills: integer(source.farmKills, 0, 100000),
+      enemyHp: numberMap(source.enemyHp, MAX_NUMBER, true), allyHp: numberMap(source.allyHp, MAX_NUMBER, true),
+      enemyWait: bounded(source.enemyWait, 0, 60), defeated: source.defeated === true,
+      nextStage: Number.isInteger(source.nextStage) && source.nextStage > 0 && source.nextStage <= 50 ? source.nextStage : null,
+      encounter: typeof source.encounter === "string" && source.encounter.length <= 120 ? source.encounter : ""
     };
   }
 
@@ -120,7 +124,8 @@
     return Object.fromEntries(["poison", "team", "turbo", "gold", "scorch", "gasPoison", "gasRush"].flatMap(id => {
       const buff = record(record(value)[id]);
       const remaining = bounded(buff.remaining, 0, 3600);
-      return remaining ? [[id, { remaining, power: bounded(buff.power) }]] : [];
+      const targetId = safeId(buff.targetId);
+      return remaining ? [[id, { remaining, power: bounded(buff.power), ...(targetId ? { targetId } : {}) }]] : [];
     }));
   }
 

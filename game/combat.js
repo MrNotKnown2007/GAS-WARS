@@ -13,6 +13,8 @@
   const COUNTER_REFUND = 15;
   const COUNTER_LOSS = 18;
   const SPAWN_DELAY = 0.35;
+  const CLEAR_DELAY = 0.88;
+  const ENEMY_OPENING = 2.45;
   const MAX_PRESSURE = 100;
   const START_PRESSURE = 30;
   const MAX_COMBO = 20;
@@ -110,7 +112,10 @@
   }
 
   function makeBattle(bossFailed = false) {
-    return { key: "", hp: 0, bossTime: null, counterBeat: 0, bossFailed, spawnDelay: 0, farmKills: 0 };
+    return {
+      key: "", hp: 0, bossTime: null, counterBeat: 0, bossFailed, spawnDelay: 0, farmKills: 0,
+      enemyHp: {}, allyHp: {}, enemyWait: ENEMY_OPENING, defeated: false, nextStage: null, encounter: ""
+    };
   }
 
   function totalDps(hero, level) {
@@ -127,6 +132,8 @@
     const modeById = new Map(modes.map(mode => [mode.id, mode]));
     const heroClocks = new Map();
     let enemy;
+    let enemies = [];
+    let allies = [];
     let autoWait = 0;
     let poisonWait = 0;
     let gasPoisonWait = 0;
@@ -161,7 +168,8 @@
       const rate = Math.min(8, (1 + 0.058 * speed) * (1 + (effects.speed || 0)) * (buffs.turbo?.power || 1));
       const teamSpeed = Math.min(8, rate * (buffs.gasRush?.power || 1));
       const dpsFactor = globalDamage * (1 + (effects.dps || 0)) * (buffs.team?.power || 1) * teamSpeed;
-      const dps = heroes.reduce((sum, hero) => sum + totalDps(hero, state.heroes[hero.id]), 0);
+      const currentHp = includeBuffs ? activeBattle()?.allyHp : null;
+      const dps = heroes.reduce((sum, hero) => sum + (currentHp?.[hero.id] === 0 ? 0 : totalDps(hero, state.heroes[hero.id])), 0);
       return {
         click: finite(14 * 1.114 ** click * (1 + 0.038 * click) * globalDamage * (1 + (effects.click || 0))),
         dps: finite(dps * dpsFactor),
@@ -192,6 +200,34 @@
 
     function activeBattle() {
       return state.mode?.battle || state.replay?.battle || state.battle;
+    }
+
+    function syncAllies(battle) {
+      battle.allyHp ||= {};
+      const vitality = 1.078 ** (state.stage - 1);
+      const leaderLevel = state.upgrades.click || 0;
+      const roster = [{ ...game.Data.hero, id: "lead", art: null, lead: true, level: leaderLevel,
+        maxHp: Math.round(145 * vitality * (1 + 0.009 * leaderLevel)) }];
+      for (const [index, hero] of heroes.entries()) {
+        const level = state.heroes[hero.id];
+        if (!level) continue;
+        const maxHp = Math.round((100 + index * 6) * vitality * (1 + 0.012 * level) * (1 + 0.13 * evolutionRank(level)));
+        roster.push({ id: hero.id, name: hero.name, art: hero.art, color: hero.color, anim: hero.anim,
+          level, lead: false, maxHp, evolved: evolutionRank(level) });
+      }
+      allies = roster.map(unit => {
+        const hp = clamp(battle.allyHp[unit.id] ?? unit.maxHp, 0, unit.maxHp);
+        battle.allyHp[unit.id] = hp;
+        return { ...unit, hp };
+      });
+    }
+
+    function findTarget(id) {
+      return id ? enemies.find(unit => unit.id === id && unit.hp > 0) : enemies.find(unit => unit.hp > 0);
+    }
+
+    function selectEnemy() {
+      enemy = findTarget() || enemies[enemies.length - 1] || null;
     }
 
     function targetSpec() {
@@ -232,17 +268,49 @@
     function spawn(notify = true) {
       const battle = activeBattle();
       const next = targetSpec();
-      enemy = next;
+      const { stage = state.stage, modeId } = next || {};
+      const replay = state.replay;
+      const mode = currentMode();
+      const farm = battle.bossFailed;
+      const encounter = mode ? `mode-${mode.id}-${state.mode.score}`
+        : replay ? `replay-${stage}` : `stage-${stage}${farm ? `-farm-${battle.farmKills}` : ""}`;
+      const restored = battle.encounter === encounter;
+      const oldSave = !battle.encounter;
+      const legacyResume = oldSave && battle.key === next?.key && battle.hp > 0;
       battle.spawnDelay = 0;
-      if (!next) return;
-      const resume = battle.key === next.key && battle.hp > 0;
-      next.hp = resume ? clamp(battle.hp, 1, next.maxHp) : next.maxHp;
-      battle.bossTime = next.boss && !state.mode ? (resume && battle.bossTime > 0 ? Math.min(BOSS_SECONDS, battle.bossTime) : BOSS_SECONDS) : null;
+      battle.nextStage = null;
+      if (!restored) {
+        if (!oldSave && !mode && !farm) battle.allyHp = {};
+        battle.enemyHp = {};
+        battle.enemyWait = ENEMY_OPENING;
+        battle.defeated = false;
+        battle.encounter = encounter;
+      }
+      syncAllies(battle);
+      if (!next) {
+        enemies = [];
+        selectEnemy();
+        return;
+      }
+      const wave = mode || farm ? [next] : stageInfo(stage).enemies;
+      const previousKills = replay?.kills ?? state.stageKills;
+      enemies = wave.map((creature, slot) => {
+        const id = `enemy-${encounter}-${slot}`;
+        const key = mode || farm ? next.key : replay ? `r/${stage}/${slot}` : `s/${stage}/${slot}/p`;
+        const hp = restored ? clamp(battle.enemyHp[id] ?? next.maxHp, 0, next.maxHp)
+          : oldSave && !mode && !farm && slot < previousKills ? 0
+          : legacyResume && key === next.key ? clamp(battle.hp, 1, next.maxHp) : next.maxHp;
+        battle.enemyHp[id] = hp;
+        return { ...next, ...creature, id, key, slot, modeId, hp };
+      });
+      selectEnemy();
+      const resume = restored || legacyResume;
+      battle.bossTime = enemy?.boss && !state.mode ? (resume && battle.bossTime > 0 ? Math.min(BOSS_SECONDS, battle.bossTime) : BOSS_SECONDS) : null;
       const passed = battle.bossTime === null ? 0 : COUNTER_MARKS.filter(mark => mark >= battle.bossTime).length;
       battle.counterBeat = Math.max(passed, resume && battle.bossTime !== null ? battle.counterBeat || 0 : 0);
-      battle.key = next.key;
-      battle.hp = next.hp;
-      if (notify) emit({ type: "spawn", enemy: { ...next } });
+      battle.key = enemy.key;
+      battle.hp = enemy.hp;
+      if (notify) emit({ type: "spawn", enemy: { ...enemy }, enemies: enemies.map(unit => ({ ...unit })) });
     }
 
     function bossCounter(battle) {
@@ -252,12 +320,17 @@
       return { remaining, beat: battle.counterBeat + 1, minCharge: COUNTER_CHARGE, refund: COUNTER_REFUND, loss: COUNTER_LOSS };
     }
 
-    function resolveCounter(battle, dodged) {
+    function resolveCounter(battle, dodged, attackerId) {
       const gas = state.gas;
       const before = gas.pressure;
       const delta = dodged ? COUNTER_REFUND : -COUNTER_LOSS;
       gas.pressure = clamp(before + delta, 0, MAX_PRESSURE);
       const payload = { beat: ++battle.counterBeat, pressure: gas.pressure, enemy: { ...enemy } };
+      if (dodged) payload.attackerId = attackerId;
+      else {
+        payload.attackerId = enemy?.id;
+        payload.targetId = allies.find(unit => unit.hp > 0)?.id;
+      }
       if (dodged) emit({ type: "bossDodge", ...payload, refund: gas.pressure - before });
       else emit({ type: "bossCounter", ...payload, lost: before - gas.pressure });
     }
@@ -279,8 +352,11 @@
     }
 
     function restoreCampaign() {
-      if (state.battle.spawnDelay > 0) enemy = null;
-      else spawn();
+      if (state.battle.spawnDelay > 0) {
+        enemies = [];
+        selectEnemy();
+        syncAllies(state.battle);
+      } else spawn();
     }
 
     function finishReplay(completed, reason) {
@@ -375,6 +451,7 @@
         }
         state.stageKills++;
         if (state.stageKills >= campaignGoal(stage)) {
+          completed = true;
           awardMedal(stage, state.stageElapsed);
           if (stage < CAMPAIGN_END) {
             state.stage = stage + 1;
@@ -386,30 +463,48 @@
           }
         }
       }
-      battle.bossTime = null;
-      battle.spawnDelay = SPAWN_DELAY;
-      battle.hp = 0;
+      if (!findTarget()) {
+        battle.bossTime = null;
+        battle.spawnDelay = mode || battle.bossFailed ? SPAWN_DELAY : CLEAR_DELAY;
+        battle.nextStage = !mode && !replay && completed && stage < CAMPAIGN_END ? state.stage : null;
+      }
       if (!replay) {
         onReward({ kind: "kill", worldIndex: target.worldIndex, stage, boss, completed: !mode && boss,
           modeId: mode?.id || null, modeScore: state.mode?.score || 0, gold, diamonds, looting: effects.loot });
       }
-      emit({ type: "kill", enemy: { ...target }, gold, diamonds, boss, stage, replay: Boolean(replay),
+      emit({ type: "kill", enemy: { ...target }, targetId: target.id, gold, diamonds, boss, stage, replay: Boolean(replay),
         finished: !replay && campaignFinished(), completed });
       if (worldChanged) emit({ type: "world", worldIndex: campaignWorld(state.stage), stage: state.stage, enemy: { ...target } });
     }
 
-    function deal(rawDamage, source, effects, details = {}) {
-      if (!enemy || enemy.hp <= 0 || !Number.isFinite(rawDamage) || rawDamage <= 0) return false;
-      const damage = Math.max(1, Math.round(finite(rawDamage * (enemy.boss ? effects.bossFactor : 1))));
-      enemy.hp = Math.max(0, enemy.hp - damage);
-      activeBattle().hp = enemy.hp;
-      emit({ type: "attack", source, damage, crit: false, enemy: { ...enemy }, ...details });
-      if (enemy.hp === 0) defeat(enemy, effects);
+    function deal(rawDamage, source, effects, details = {}, target = findTarget()) {
+      if (!target || target.hp <= 0 || activeBattle().defeated || !Number.isFinite(rawDamage) || rawDamage <= 0) return false;
+      const damage = Math.max(1, Math.round(finite(rawDamage * (target.boss ? effects.bossFactor : 1))));
+      target.hp = Math.max(0, target.hp - damage);
+      const battle = activeBattle();
+      battle.enemyHp[target.id] = target.hp;
+      selectEnemy();
+      battle.hp = enemy.hp;
+      battle.key = enemy.key;
+      emit({ type: "attack", source, damage, crit: false, attackerIds: [], targetId: target.id, enemy: { ...target }, ...details });
+      if (target.hp === 0) defeat(target, effects);
       return true;
     }
 
+    function attackUnits(id = "lead") {
+      return allies.filter(unit => unit.hp > 0 && (id === "all" || unit.id === id));
+    }
+
+    function unitPower(unit, effects) {
+      if (unit.lead) return effects.click;
+      const { hero, index } = heroById.get(unit.id);
+      return totalDps(hero, unit.level) * heroDelay(index) * effects.dpsFactor / effects.teamSpeed;
+    }
+
     function attack(options = {}) {
-      if (!enemy || enemy.hp <= 0) return false;
+      const target = findTarget(options?.targetId);
+      const attackers = attackUnits(options?.unitId || "lead");
+      if (!target || !attackers.length || activeBattle().defeated) return false;
       stats = readStats();
       const comboState = state.gas;
       const requested = GAS_BY_ID.get(options?.gasId) || GAS[0];
@@ -422,13 +517,15 @@
       const restored = gas.gain ? Math.round((gas.gain + 6 * charge + (combo >= 5 ? 2 : 0)) * stats.pressureFactor) : 0;
       comboState.pressure = clamp(comboState.pressure - gas.cost + restored, 0, MAX_PRESSURE);
       const battle = activeBattle();
-      if ((gas.id === "jet" || charge >= COUNTER_CHARGE) && bossCounter(battle)) resolveCounter(battle, true);
-      const gasPower = stats.click * (1 + 0.028 * (combo - 1)) * (1 + stats.gasDamage * (gas.cost ? 1 : charge));
+      if ((gas.id === "jet" || charge >= COUNTER_CHARGE) && bossCounter(battle)) resolveCounter(battle, true, attackers[0].id);
+      const power = attackers.reduce((sum, unit) => sum + unitPower(unit, stats), 0);
+      const gasPower = power * (1 + 0.028 * (combo - 1)) * (1 + stats.gasDamage * (gas.cost ? 1 : charge));
       const damage = gasPower * (gas.damage + gas.chargeDamage * charge);
       if (gas.id === "poison") {
-        const existing = state.buffs.gasPoison;
+        const existing = state.buffs.gasPoison?.targetId === target.id ? state.buffs.gasPoison : null;
         const power = gasPower * (0.62 + 0.7 * charge) * stats.poisonFactor;
-        state.buffs.gasPoison = { remaining: Math.max(existing?.remaining || 0, 4 + charge * 1.5), power: Math.max(existing?.power || 0, power) };
+        state.buffs.gasPoison = { remaining: Math.max(existing?.remaining || 0, 4 + charge * 1.5),
+          power: Math.max(existing?.power || 0, power), targetId: target.id };
         if (!existing) gasPoisonWait = 0.45;
       }
       if (gas.id === "jet") {
@@ -439,8 +536,9 @@
       record("clicks");
       if (crit) record("critical");
       return deal(damage * (crit ? stats.critMult : 1), "click", stats, {
-        crit, gasId: gas.id, charge, pressure: comboState.pressure, combo, lift: gas.lift * (1 + 0.55 * charge), fallback
-      });
+        attackerIds: attackers.map(unit => unit.id), attackerId: attackers[0].id, crit, gasId: gas.id, charge,
+        pressure: comboState.pressure, combo, lift: gas.lift * (1 + 0.55 * charge), fallback
+      }, target);
     }
 
     function stageUnlock(unlock) {
@@ -472,6 +570,7 @@
       state.gold -= info.cost;
       state.heroes[id] = info.level + info.quantity;
       if (!info.level) heroClocks.delete(id);
+      syncAllies(activeBattle());
       const evolved = evolutionRank(state.heroes[id]);
       stats = readStats();
       emit({ type: "purchase", kind: "hero", id, quantity: info.quantity, level: state.heroes[id],
@@ -494,6 +593,7 @@
       if (!info?.available) return false;
       state.gold -= info.cost;
       state.upgrades[id] = info.level + 1;
+      if (id === "click") syncAllies(activeBattle());
       stats = readStats();
       emit({ type: "purchase", kind: "upgrade", id, level: state.upgrades[id] });
       return true;
@@ -513,7 +613,7 @@
       const duration = (skill.duration || rule.duration || 0) * (1 + 0.025 * Math.max(0, level - 1));
       return { level, unlock: skill.unlock, unlocked, cost: purchase.cost, maxed: level >= 75,
         available: unlocked && purchase.affordable, cooldown, remaining, power, duration,
-        ready: unlocked && remaining <= 0 && Boolean(enemy && enemy.hp > 0) };
+        ready: unlocked && remaining <= 0 && Boolean(findTarget()) && !activeBattle().defeated && allies.some(unit => unit.hp > 0) };
     }
 
     function buySkill(id) {
@@ -525,27 +625,30 @@
       return true;
     }
 
-    function cast(id) {
+    function cast(id, options = {}) {
       const info = skillInfo(id);
-      if (!info?.ready) return false;
+      const target = findTarget(options.targetId);
+      const caster = attackUnits(options.unitId || "lead")[0];
+      if (!info?.ready || !target || !caster) return false;
       const { skill, rule } = skillById.get(id);
       state.cooldowns[id] = info.cooldown;
       record("skills");
       stats = readStats();
       const { duration, power } = info;
       const type = rule.type;
-      const base = (stats.click + stats.dps * 0.17) * stats.skillFactor;
-      emit({ type: "cast", skillId: id, color: skill.color, enemy: { ...enemy }, duration });
+      const base = (unitPower(caster, stats) + stats.dps * 0.17) * stats.skillFactor;
+      const attackDetails = { skillId: id, attackerId: caster.id, attackerIds: [caster.id] };
+      emit({ type: "cast", ...attackDetails, targetId: target.id, color: skill.color, enemy: { ...target }, duration });
       if (type === "strike" || type === "nuclear") {
         if (type === "nuclear") {
-          const overflow = base * power * (enemy.boss ? stats.bossFactor : 1) - enemy.hp;
+          const overflow = base * power * (target.boss ? stats.bossFactor : 1) - target.hp;
           if (overflow > 0) state.buffs.scorch = { remaining: 2.6, power: Math.min(base * 14, overflow * 0.25) };
         }
-        deal(base * power, "skill", stats, { skillId: id });
+        deal(base * power, "skill", stats, attackDetails, target);
       } else if (type === "poison") {
-        state.buffs.poison = { remaining: duration, power: base * power * stats.poisonFactor };
+        state.buffs.poison = { remaining: duration, power: base * power * stats.poisonFactor, targetId: target.id };
         poisonWait = 0.5;
-        deal(base, "skill", stats, { skillId: id });
+        deal(base, "skill", stats, attackDetails, target);
       } else {
         state.buffs[type] = { remaining: duration, power: Math.min(12, 1 + (power - 1) * stats.skillFactor) };
       }
@@ -596,6 +699,60 @@
       emit({ type: "bossFailed", enemy: failed, stage: state.stage });
     }
 
+    function retryBattle() {
+      const battle = activeBattle();
+      if (!battle.defeated || !findTarget()) return false;
+      battle.defeated = false;
+      battle.allyHp = {};
+      battle.enemyWait = ENEMY_OPENING + 1.15;
+      for (const unit of enemies) {
+        if (unit.hp > 0) unit.hp = unit.maxHp;
+        battle.enemyHp[unit.id] = unit.hp;
+      }
+      syncAllies(battle);
+      selectEnemy();
+      battle.hp = enemy.hp;
+      if (enemy.boss && !state.mode) {
+        battle.bossTime = BOSS_SECONDS;
+        battle.counterBeat = 0;
+      }
+      heroClocks.clear();
+      emit({ type: "battleRetry", stage: enemy.stage, enemy: { ...enemy } });
+      return true;
+    }
+
+    function enemyTurn(battle, dt) {
+      if (battle.defeated || battle.spawnDelay > 0) return;
+      const livingEnemies = enemies.filter(unit => unit.hp > 0);
+      const livingAllies = allies.filter(unit => unit.hp > 0);
+      if (!livingEnemies.length || !livingAllies.length) return;
+      battle.enemyWait = Math.max(0, battle.enemyWait - dt);
+      if (battle.enemyWait > 0) return;
+      const choose = list => list[clamp(Math.floor(random() * list.length), 0, list.length - 1)];
+      const coordinated = livingEnemies.length > 1 && random() < 0.26;
+      const attackers = coordinated ? livingEnemies : [choose(livingEnemies)];
+      const target = choose(livingAllies);
+      const force = attackers.reduce((sum, unit) => sum + 5.2 * 1.08 ** (Math.min(CAMPAIGN_END, unit.difficulty) - 1) *
+        (unit.boss ? 2.05 : 1 + unit.index * 0.08), 0);
+      const damage = Math.max(1, Math.round(force * (coordinated ? 0.78 : 1)));
+      const attackerIds = attackers.map(unit => unit.id);
+      target.hp = Math.max(0, target.hp - damage);
+      battle.allyHp[target.id] = target.hp;
+      battle.enemyWait = 2.25 + 0.95 * random();
+      const payload = {
+        attackerId: attackerIds[0], attackerIds, targetId: target.id, damage, ally: { ...target },
+        enemy: { ...attackers[0] }, coordinated, gasId: attackers[0].boss ? "heavy" : coordinated ? "jet" : "poison"
+      };
+      emit({ type: "enemyAttack", ...payload });
+      if (target.hp === 0) {
+        emit({ type: "allyKO", targetId: target.id, unit: { ...target } });
+        if (livingAllies.length === 1) {
+          battle.defeated = true;
+          emit({ type: "battleDefeated", stage: enemy.stage, modeId: state.mode?.id || null, replay: Boolean(state.replay) });
+        }
+      }
+    }
+
     function autoBuy(elapsed) {
       autoWait = Math.max(0, autoWait - elapsed);
       if (!state.settings.autoBuy || autoWait > 0) return;
@@ -617,7 +774,7 @@
       for (let index = 0; index < heroes.length; index++) {
         const hero = heroes[index];
         const level = state.heroes[hero.id];
-        if (!level) continue;
+        if (!level || activeBattle().allyHp[hero.id] === 0) continue;
         const interval = heroDelay(index);
         const initial = interval * (0.32 + index % 5 * 0.09);
         const remaining = (heroClocks.get(hero.id) ?? initial) - dt * stats.teamSpeed;
@@ -629,7 +786,8 @@
         heroGasIds[hero.id] = HERO_GASES[hero.trait?.kind] || "burst";
       }
       if (damage > 0) deal(damage, "team", stats, {
-        heroId: heroesHit[0], heroIds: heroesHit, gasId: heroGasIds[heroesHit[0]], heroGasIds
+        attackerId: heroesHit[0], attackerIds: heroesHit, heroId: heroesHit[0], heroIds: heroesHit,
+        gasId: heroGasIds[heroesHit[0]], heroGasIds
       });
     }
 
@@ -641,16 +799,18 @@
       const { poison, scorch, gasPoison } = state.buffs;
       if (poison || scorch) {
         poisonWait -= dt;
-        if (poisonWait <= 0 && enemy?.hp > 0) {
-          const power = (poison?.power || 0) + (scorch?.power || 0);
-          deal(power * 0.5, "skill", stats, { skillId: poison ? "poison" : "nuclear", periodic: true });
+        if (poisonWait <= 0 && !activeBattle().defeated) {
+          const target = findTarget(poison?.targetId);
+          if (poison && target) deal(poison.power * 0.5, "skill", stats, { skillId: "poison", periodic: true }, target);
+          if (scorch) deal(scorch.power * 0.5, "skill", stats, { skillId: "nuclear", periodic: true });
           poisonWait = 0.5;
         }
       }
       if (gasPoison) {
         gasPoisonWait -= dt;
-        if (gasPoisonWait <= 0 && enemy?.hp > 0) {
-          deal(gasPoison.power * 0.5, "gas", stats, { gasId: "poison", periodic: true });
+        if (gasPoisonWait <= 0 && !activeBattle().defeated) {
+          const target = findTarget(gasPoison.targetId);
+          if (target) deal(gasPoison.power * 0.5, "gas", stats, { gasId: "poison", periodic: true }, target);
           gasPoisonWait = 0.5;
         }
       }
@@ -669,6 +829,11 @@
       const battle = activeBattle();
       const mode = currentMode();
       const replay = state.replay;
+      if (battle.defeated) {
+        tickEffects(dt);
+        autoBuy(dt);
+        return;
+      }
       if (replay && replay.kills < campaignGoal(replay.stage)) replay.elapsed += dt;
       else if (!mode && !replay && enemy?.stage === state.stage && !campaignFinished()) state.stageElapsed += dt;
       if (mode && state.mode.remaining !== null && state.mode.score < mode.goal) {
@@ -704,6 +869,7 @@
       }
       tickEffects(dt);
       if (enemy?.hp > 0) teamAttack(dt);
+      enemyTurn(activeBattle(), dt);
       autoBuy(dt);
     }
 
@@ -772,16 +938,20 @@
       const battle = activeBattle();
       const mode = currentMode();
       const replay = state.replay;
-      const stage = replay?.stage || state.stage;
+      const stage = replay?.stage || (battle.nextStage ? battle.nextStage - 1 : state.stage);
       const stageGoal = campaignGoal(stage);
       const finished = !replay && campaignFinished();
       stats = readStats();
       return {
         enemy: enemy && { ...enemy }, worldIndex: enemy?.worldIndex ?? campaignWorld(stage),
-        stage, frontier: state.stage, stageKills: replay?.kills ?? state.stageKills, stageGoal,
+        allies: allies.map(unit => ({ ...unit })), enemies: enemies.map(unit => ({ ...unit })),
+        stage, frontier: state.stage, stageKills: replay?.kills ?? (battle.nextStage ? stageGoal : state.stageKills), stageGoal,
         bossTime: state.mode && enemy?.boss ? state.mode.remaining : battle.bossTime,
         bossCounter: bossCounter(battle),
         bossFailed: !mode && !replay && battle.bossFailed, finished,
+        defeated: Boolean(battle.defeated),
+        transition: battle.spawnDelay > 0 && !mode && !battle.bossFailed
+          ? { remaining: battle.spawnDelay, nextStage: battle.nextStage, clearedStage: stage } : null,
         mode: mode ? { ...mode, score: state.mode.score, remaining: state.mode.remaining } : null,
         replay: replay ? { stage, kills: replay.kills, goal: stageGoal, elapsed: replay.elapsed, gold: replay.gold } : null,
         stats: { click: stats.click, dps: stats.dps, crit: stats.crit, critMult: stats.critMult, speed: stats.speed, teamSpeed: stats.teamSpeed },
@@ -791,7 +961,7 @@
     }
 
     restart();
-    return { tick, attack, cast, buyHero, buyUpgrade, buySkill, startMode, exitMode, startReplay, exitReplay, retryBoss,
+    return { tick, attack, cast, buyHero, buyUpgrade, buySkill, startMode, exitMode, startReplay, exitReplay, retryBoss, retryBattle,
       restart, getView, heroInfo, upgradeInfo, skillInfo, modeInfo, offline };
   }
 

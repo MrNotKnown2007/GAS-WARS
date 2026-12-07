@@ -1,10 +1,10 @@
 (() => {
   "use strict";
 
-  const { Data, State, Meta, Combat, Audio, Scene, WorldMap } = globalThis.P3000;
+  const { Data, State, Meta, Combat, Audio, Scene, WorldMap, FormationUI } = globalThis.P3000;
   const byId = id => document.getElementById(id);
   const dom = {
-    arena: byId("arena"), attack: byId("attack-target"), target: byId("enemy-hud"),
+    arena: byId("arena"), units: byId("battle-units"),
     label: byId("battle-label"), stage: byId("stage-number"), trail: byId("stage-trail"),
     enemy: byId("enemy-name"), kicker: byId("enemy-kicker"), timer: byId("boss-timer"),
     hp: byId("enemy-health"), hpNumber: byId("hp-number"), hpFill: byId("hp-fill"), progress: byId("enemy-progress"),
@@ -13,11 +13,12 @@
     gasList: byId("gas-list"), gasDetail: byId("gas-detail"), combo: byId("gas-combo"), chargeTip: byId("charge-tip"),
     speech: byId("battle-speech"), speaker: byId("speech-speaker"), line: byId("speech-line"),
     bossSignal: byId("boss-signal"),
+    encounter: byId("encounter-banner"),
     world: byId("current-world"), worldNumber: byId("world-number"),
     click: byId("stat-click"), dps: byId("stat-dps"), count: byId("squad-count"),
     skillList: byId("skill-list"), skillDetail: byId("skill-detail"), panel: byId("panel"),
     tabs: byId("tabs"), modal: byId("modal"), title: byId("modal-title"), body: byId("modal-body"),
-    toast: byId("toast"), importFile: byId("import-file"), soundFile: byId("sound-file"),
+    toast: byId("toast"), importFile: byId("import-file"), soundFile: byId("sound-file"), musicFile: byId("music-file"),
     menu: byId("title-screen"), menuOptions: byId("menu-options"), menuProgress: byId("title-progress"),
     exit: byId("exit-content"), exitProgress: byId("exit-progress"), atlas: byId("world-map-screen"),
     battle: byId("game-shell")
@@ -57,6 +58,11 @@
   const mobile = matchMedia("(max-width: 840px)");
   const sound = Audio;
   const scene = Scene.create(byId("battle-scene"), dom.arena, digit);
+  const formation = FormationUI.create({
+    units: dom.units, leader: byId("select-leader"), team: byId("select-all"),
+    order: byId("attack-order"), incoming: byId("opponent-order"), scene, format: digit,
+    onSelect: () => { sound.play("ui"); hardRefresh = true; }
+  });
   let screen = "menu";
   let frameHandle = 0;
   let modalPane = null;
@@ -76,6 +82,9 @@
   let lastLootToast = -Infinity;
   let storageWarning = false;
   let soundFileName = "";
+  let customMusicName = "";
+  let customMusicSaved = false;
+  let customMusicPending = false;
   let bossTimerMarkup = "";
   let lastHUD = 0;
   let lastPanel = 0;
@@ -166,6 +175,10 @@
           if (recruit && time - lastVoice > 11500) say(recruit.line, { voice: recruit.voice, speaker: recruit.name });
         }
         break;
+      case "enemyAttack":
+        formation.reportAttack(event);
+        sound.play("hit");
+        break;
       case "cast":
         sound.play("skill", Data.skills.findIndex(item => item.id === event.skillId));
         if (event.skillId === "thunder") say(Data.hero.line, { voice: Data.hero.voice });
@@ -185,7 +198,8 @@
         sound.play(event.boss ? "reward" : "death");
         if (event.boss) say(banter.get("fart-boss"), { voice: Data.hero.voice });
         if (event.finished && event.boss && !event.enemy.modeId) toast("Великий Зажиматель побеждён. Кампания пройдена!");
-        if (event.boss) save();
+        if (engine && screen === "battle") paintHUD(engine.getView());
+        if (event.boss || event.completed) save();
         break;
       case "bossFailed":
         sound.play("fail");
@@ -222,10 +236,7 @@
       }
       case "replayEnd":
         if (event.completed && screen === "battle") {
-          queueMicrotask(() => {
-            if (screen === "battle") goTo("map", event.stage);
-            toast(`Этап ${event.stage} · ${"★".repeat(event.stars)} · +${digit(event.gold)} золота`);
-          });
+          toast(`Этап ${event.stage} · ${"★".repeat(event.stars)} · +${digit(event.gold)} золота`);
           sound.play("reward");
         }
         save();
@@ -237,6 +248,19 @@
   function applySettings() {
     sound.configure(state.settings);
     scene.setShake(state.settings.shake);
+  }
+
+  async function restoreCustomMusic() {
+    try {
+      const result = await sound.restoreMusicFile();
+      if (!result?.name) return;
+      customMusicName = result.name;
+      customMusicSaved = Boolean(result.persisted);
+      applySettings();
+      if (dom.modal.open && dom.body.querySelector('[data-setting="musicTrack"]')) openSettings();
+    } catch {
+      // The bundled music stays available when this browser blocks local file storage.
+    }
   }
 
   applySettings();
@@ -525,7 +549,8 @@
   }
 
   function paintBattle(view) {
-    const { enemy, mode, replay } = view;
+    const enemy = formation.current().enemy || view.enemy;
+    const { mode, replay, transition, defeated } = view;
     const world = Data.worlds[view.worldIndex];
     const finished = view.finished && !mode && !replay;
     const warning = view.bossCounter;
@@ -545,8 +570,8 @@
     text(dom.stage, mode ? `Побед ${mode.score}${mode.goal ? ` / ${mode.goal}` : ""}` : `Этап ${view.stage}`);
     dom.stage.title = mode ? mode.name : Data.stageNames[Math.floor((view.stage - 1) / 10)][(view.stage - 1) % 10];
     dom.arena.classList.toggle("boss", Boolean(enemy?.boss));
-    text(dom.enemy, finished ? "Великий Зажиматель побеждён" : enemy?.name || "Следующий противник");
-    text(dom.kicker, finished ? "Кампания пройдена" : enemy?.boss ? "Босс" : "Противник");
+    text(dom.enemy, finished ? "Великий Зажиматель побеждён" : enemy?.name || "Отряды на позиции");
+    text(dom.kicker, finished ? "Кампания пройдена" : enemy?.boss ? "Босс" : "Цель");
     dom.hp.hidden = finished || !enemy;
     const ratio = enemy ? Math.max(0, enemy.hp / enemy.maxHp) : 0;
     dom.hpFill.style.transform = `scaleX(${ratio})`;
@@ -565,18 +590,24 @@
       : mode ? (mode.goal ? `Противников осталось · ${Math.max(0, mode.goal - mode.score)}` : "Волны без ограничения")
       : view.bossFailed ? "Побеждайте монстров и копите золото" : enemy?.boss ? "Победите до истечения времени"
       : `До следующего этапа · ${view.stageKills} / ${view.stageGoal}`);
-    dom.attack.disabled = finished;
-    dom.fart.hidden = finished;
-    dom.attack.setAttribute("aria-label", enemy ? `Атаковать · ${enemy.name}` : "Атаковать противника");
-    dom.battleAction.hidden = !mode && !replay && !view.bossFailed && !finished;
+    dom.encounter.hidden = !transition && !defeated;
+    dom.encounter.dataset.mode = defeated ? "defeat" : "victory";
+    if (defeated) text(dom.encounter, "Отряд выбыл");
+    else if (transition) text(dom.encounter, transition.nextStage ? `Победа · Далее этап ${transition.nextStage}` : "Победа!");
+    dom.fart.hidden = finished || Boolean(defeated);
+    dom.fart.disabled = Boolean(transition) || !enemy?.hp;
+    dom.fart.setAttribute("aria-label", enemy?.hp ? `Пукнуть в цель · ${enemy.name}. Удерживайте для заряда.` : "Пукнуть");
+    dom.battleAction.hidden = !mode && !replay && !view.bossFailed && !finished && !defeated;
     if (!dom.battleAction.hidden) {
-      dom.battleAction.dataset.act = mode ? "exit-mode" : replay ? "exit-replay" : view.bossFailed ? "retry" : "prestige-dialog";
-      text(dom.battleAction, mode ? (mode.id === "wave" ? "Завершить волну" : "Выйти") : replay ? "На карту" : view.bossFailed ? "Вызвать босса" : "Престиж");
+      dom.battleAction.dataset.act = defeated ? "retry-stage" : mode ? "exit-mode" : replay ? "exit-replay" : view.bossFailed ? "retry" : "prestige-dialog";
+      text(dom.battleAction, defeated ? "Повторить бой" : mode ? (mode.id === "wave" ? "Завершить волну" : "Выйти") : replay ? "На карту" : view.bossFailed ? "Вызвать босса" : "Престиж");
     }
     paintTrail(view);
   }
 
   function paintHUD(view) {
+    scene.update(view, state.heroes);
+    formation.update(view);
     paintBattle(view);
     paintSkills(view);
     paintGas(view);
@@ -621,14 +652,19 @@
       <label>Фоновый трек <select data-setting="musicTrack">
         <option value="josh"${settings.musicTrack === "josh" ? " selected" : ""}>Josh Wink — Don’t Laugh · 02:00</option>
         <option value="world"${settings.musicTrack === "world" ? " selected" : ""}>Музыка игровых миров</option>
+        ${customMusicName ? `<option value="custom"${settings.musicTrack === "custom" ? " selected" : ""}>${safe(customMusicName)}</option>` : ""}
       </select></label>
+      <div class="dialog-actions">${action("add-music", "", "Добавить свой MP3", { css: "subtle", available: !customMusicPending })}
+        ${customMusicName ? action("remove-music", "", "Убрать свой трек", { css: "subtle", available: !customMusicPending }) : ""}</div>
+      ${customMusicPending ? '<p role="status">Обрабатываем MP3…</p>'
+        : customMusicName && !customMusicSaved ? "<p>Свой трек доступен до закрытия страницы.</p>" : ""}
     </section>
     <section class="dialog-settings settings-group">
       <h3>Бой</h3>
       <label>Тряска камеры <input type="checkbox" data-setting="shake"${settings.shake ? " checked" : ""}></label>
       <div class="dialog-hints">
-        <span><kbd>Пробел</kbd> · пукнуть, удержание заряжает залп</span>
-        <span><kbd>Q W E R</kbd> · виды газа · <kbd>1–7</kbd> · способности · <kbd>Esc</kbd> · карта</span>
+        <span>Выбери бойца и цель. <kbd>Пробел</kbd> · пукнуть, удержание заряжает залп</span>
+        <span><kbd>A</kbd> · весь отряд · <kbd>Q W E R</kbd> · виды газа · <kbd>1–7</kbd> · способности · <kbd>Esc</kbd> · карта</span>
       </div>
       <p>${soundFileName ? `Звук атаки · ${safe(soundFileName)}` : "Звук атаки загружается из fart.mp3. Можно выбрать другой MP3 на эту сессию."}</p>
       <div class="dialog-actions">${action("sound-file", "", "Выбрать MP3", { css: "subtle" })}
@@ -682,7 +718,6 @@
       const view = engine.getView();
       paintHUD(view);
       paintPanel(view);
-      scene.update(view, state.heroes);
       past = performance.now();
       hardRefresh = true;
       dom.battle.focus({ preventScroll: true });
@@ -756,6 +791,39 @@
     return true;
   }
 
+  function showMusicError(error) {
+    dom.body.querySelector(".music-error")?.remove();
+    const detail = document.createElement("p");
+    detail.className = "music-error";
+    detail.textContent = error?.message || "Не удалось открыть выбранный MP3.";
+    dom.body.append(detail);
+  }
+
+  async function changeCustomMusic(file) {
+    if (customMusicPending) return;
+    customMusicPending = true;
+    if (dom.modal.open) openSettings();
+    let failure;
+    try {
+      const result = await sound.setMusicFile(file);
+      customMusicName = file ? result?.name || file.name : "";
+      customMusicSaved = Boolean(result?.persisted);
+      if (file) state.settings.musicTrack = "custom";
+      else if (state.settings.musicTrack === "custom") state.settings.musicTrack = "josh";
+      applySettings();
+      if (file) sound.unlock();
+      save();
+    } catch (error) {
+      failure = error;
+    } finally {
+      customMusicPending = false;
+      if (dom.modal.open && dom.body.querySelector('[data-setting="musicTrack"]')) {
+        openSettings();
+        if (failure) showMusicError(failure);
+      } else if (failure) toast(failure.message || "Не удалось открыть выбранный MP3.");
+    }
+  }
+
   const actionHandlers = {
     quantity: id => { quantity = id === "max" ? id : Number(id); },
     "hero-story": openHero,
@@ -795,11 +863,14 @@
       if (replay && engine.exitReplay()) goTo("map", replay.stage);
     },
     retry: () => engine.retryBoss(),
+    "retry-stage": () => engine.retryBattle(),
     period: id => { questPeriod = id; },
     quest: id => metaAction(() => Meta.claimQuest(state, id)),
     achievement: id => metaAction(() => Meta.claimAchievement(state, id)),
     "sound-file": () => dom.soundFile.click(),
     "sound-reset": () => { sound.setFartFile(null); soundFileName = ""; openSettings(); },
+    "add-music": () => dom.musicFile.click(),
+    "remove-music": () => changeCustomMusic(null),
     export: exportFile,
     import: () => dom.importFile.click()
   };
@@ -811,7 +882,10 @@
     const info = engine.skillInfo(skill.id);
     if (!info.unlocked) toast(`${skill.name} откроется на этапе ${skill.unlock}.`);
     else if (info.remaining > 0) toast(`Перезарядка · ${Math.ceil(info.remaining)} с`);
-    else engine.cast(skill.id);
+    else {
+      const { unitId, targetId } = formation.current();
+      engine.cast(skill.id, { unitId, targetId });
+    }
     hardRefresh = true;
   }
 
@@ -825,7 +899,7 @@
 
   function showCharge(value) {
     const percentage = Math.round(value * 100);
-    scene.setCharge(value, held?.gasId || state.settings.gasId);
+    scene.setCharge(value, held?.gasId || state.settings.gasId, held?.unitId || formation.current().unitId);
     if (chargeShown === percentage) return;
     chargeShown = percentage;
     dom.fart.style.setProperty("--charge", value);
@@ -834,19 +908,20 @@
   }
 
   function hold(identifier) {
-    if (held || screen !== "battle" || dom.modal.open || dom.fart.hidden) return;
-    held = { identifier, start: performance.now(), gasId: state.settings.gasId };
+    if (held || screen !== "battle" || dom.modal.open || dom.fart.hidden || dom.fart.disabled) return;
+    const { unitId, targetId } = formation.current();
+    held = { identifier, start: performance.now(), gasId: state.settings.gasId, unitId, targetId };
   }
 
   function launch(identifier, cancel = false) {
     if (!held || held.identifier !== identifier) return;
-    const { start, gasId } = held;
+    const { start, gasId, unitId, targetId } = held;
     held = null;
     showCharge(0);
     if (cancel) return;
     const charge = Math.max(0, Math.min(1, (performance.now() - start - 78) / chargeLength));
     sound.unlock();
-    engine.attack({ gasId, charge });
+    engine.attack({ gasId, charge, unitId, targetId });
     hardRefresh = true;
   }
 
@@ -863,7 +938,8 @@
     button.addEventListener("click", event => {
       if (event.detail !== 0 || screen !== "battle" || dom.modal.open) return;
       sound.unlock();
-      engine.attack({ gasId: state.settings.gasId, charge: 0 });
+      const { unitId, targetId } = formation.current();
+      engine.attack({ gasId: state.settings.gasId, charge: 0, unitId, targetId });
       hardRefresh = true;
     });
   }
@@ -871,7 +947,6 @@
   function listen() {
     document.addEventListener("pointerdown", () => sound.unlock(), { once: true });
     document.addEventListener("keydown", () => sound.unlock(), { once: true });
-    bindAttack(dom.attack);
     bindAttack(dom.fart);
     byId("world-button").addEventListener("click", () => {
       sound.play("ui");
@@ -911,7 +986,6 @@
         if (screen === "battle") {
           paintPanel(view);
           paintHUD(view);
-          scene.update(view, state.heroes);
         }
         if (screen === "map") atlas.update(mapData());
         if (dom.modal.open && modalPane) {
@@ -951,13 +1025,14 @@
       }
       if (screen !== "battle") return;
       const target = event.target.closest("button, a");
-      if (event.code === "Space" && (!target || target === dom.attack || target === dom.fart)) {
+      if (event.code === "Space" && (!target || target === dom.fart || target.matches(".formation-unit, .formation-command"))) {
         event.preventDefault();
         if (!event.repeat) hold("space");
         return;
       }
       if (event.repeat) return;
       if (/^[1-7]$/.test(event.key)) cast(Number(event.key) - 1);
+      else if (event.code === "KeyA") formation.choose("ally", "all");
       else if (event.code === "KeyQ") chooseGas("burst");
       else if (event.code === "KeyW") chooseGas("heavy");
       else if (event.code === "KeyE") chooseGas("poison");
@@ -1007,6 +1082,12 @@
         dom.body.append(detail);
       }
     });
+    dom.musicFile.addEventListener("change", () => {
+      const file = dom.musicFile.files?.[0];
+      dom.musicFile.value = "";
+      if (!file) return;
+      changeCustomMusic(file);
+    });
 
     addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", () => {
@@ -1042,7 +1123,6 @@
       const view = engine.getView();
       if (updateHUD) {
         paintHUD(view);
-        scene.update(view, state.heroes);
         lastHUD = time;
       }
       if (updatePanel) {
@@ -1071,7 +1151,6 @@
     button.addEventListener("pointerenter", select);
     button.addEventListener("focus", select);
   }
-  text(byId("main-hero-name"), Data.hero.name);
   renderTabs();
   atlas = WorldMap.create({
     element: dom.atlas, onSelect: enterStage, onBack: () => goTo("menu"),
@@ -1079,10 +1158,10 @@
   });
   listen();
   const initial = engine.getView();
-  scene.update(initial, state.heroes);
   paintHUD(initial);
   paintPanel(initial);
   document.body.dataset.screen = screen;
   menuProgress();
   save();
+  restoreCustomMusic();
 })();

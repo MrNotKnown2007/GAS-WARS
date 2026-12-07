@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#130f20">
-  <meta name="description" content="Пердёж 3000 — юмористическая RPG-кликер с пятью мирами и отрядом газовых героев.">
-  <title>PERDEZH 3000 — Monster Fart</title>
+  <meta name="description" content="GAS WARS — юмористическая RPG с пятью мирами и отрядом газовых героев.">
+  <title>GAS WARS</title>
   <link rel="icon" href="assets/item-8.png">
   <link rel="preload" as="image" href="assets/title-backdrop.jpg">
   <link rel="stylesheet" href="game/game.css">
+  <link rel="stylesheet" href="game/formation.css">
   <link rel="stylesheet" href="game/menu.css">
   <link rel="stylesheet" href="game/world-map.css">
   <script defer src="game/content.js"></script>
@@ -18,6 +19,7 @@
   <script defer src="game/audio.js"></script>
   <script defer src="game/fart-fx.js"></script>
   <script defer src="game/scene.js"></script>
+  <script defer src="game/formation-ui.js"></script>
   <script defer src="game/world-map.js"></script>
   <script defer src="game/ui.js"></script>
 </head>
@@ -56,6 +58,7 @@
     <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8m-15-1v11h12V10m-8 11v-6h4v6"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm13-1a6 6 0 0 1 0 8m2-10a9 9 0 0 1 0 12"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.5 7.1 1-5.1 5 .9 7.1-6-3.4-6.1 3.4 1-7.1-5.1-5 7.1-1Z"/></symbol>
+    <symbol id="i-team" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M6 20v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3ZM2 18v-1a4 4 0 0 1 3-4m17 5v-1a4 4 0 0 0-3-4M7 5a2 2 0 0 0-2 4m12-4a2 2 0 0 1 2 4"/></symbol>
   </svg>
 
   <main class="title-screen" id="title-screen" aria-label="Главное меню" tabindex="-1">
@@ -69,7 +72,7 @@
       <div class="title-content" id="menu-options">
         <div class="title-wordmark">
           <img class="title-skull" src="assets/item-11.png" alt="">
-          <h1>PERDEZH <em>3000</em><span>MONSTER FART</span></h1>
+          <h1>GAS <em>WARS</em></h1>
         </div>
         <div class="menu-buttons" aria-label="Действия главного меню">
           <button type="button" class="menu-button primary" id="menu-play" data-nav="map">
@@ -99,7 +102,7 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-emblem"><img src="assets/item-11.png" alt=""></span>
-        <div><h1>PERDEZH <em>3000</em></h1><p>MONSTER FART</p></div>
+        <div><h1>GAS <em>WARS</em></h1></div>
       </div>
       <button type="button" class="world-button" id="world-button" aria-label="Карта кампании" title="Открыть карту кампании">
         <svg class="icon" aria-hidden="true"><use href="#i-world"></use></svg>
@@ -119,7 +122,7 @@
 
     <main class="game-layout">
       <div class="battle-column">
-        <section class="arena" id="arena" aria-label="Поле боя">
+        <section class="arena formation-arena" id="arena" aria-label="Поле боя">
           <div class="arena-art" aria-hidden="true"></div>
           <div class="arena-shade" aria-hidden="true"></div>
           <canvas id="battle-scene" aria-hidden="true"></canvas>
@@ -129,21 +132,29 @@
               <div class="stage-trail" id="stage-trail" aria-label="Прогресс мира"></div>
             </div>
             <div class="enemy-hud" id="enemy-hud">
-              <div class="enemy-heading"><span id="enemy-kicker">Противник</span><span id="boss-timer" hidden></span></div>
-              <h2 id="enemy-name">Скелет</h2>
+              <div class="enemy-heading"><span id="enemy-kicker">Цель</span><span id="boss-timer" hidden></span></div>
+              <h2 id="enemy-name"></h2>
               <div class="health" id="enemy-health" role="progressbar" aria-label="Здоровье противника" aria-valuemin="0" aria-valuemax="100">
                 <i id="hp-fill"></i><span id="hp-number"></span>
               </div>
               <small id="enemy-progress"></small>
             </div>
           </div>
-          <button type="button" class="target" id="attack-target" aria-label="Атаковать противника"></button>
+          <div class="formation-units" id="battle-units" aria-label="Участники боя"></div>
+          <div class="encounter-banner" id="encounter-banner" role="status" hidden></div>
           <div class="boss-signal" id="boss-signal" role="status" hidden></div>
           <div class="speech" id="battle-speech" role="status" hidden>
             <strong id="speech-speaker"></strong><span id="speech-line"></span>
           </div>
           <div class="arena-footer">
-            <div class="hero-tag"><span class="hero-active" aria-hidden="true"></span><strong id="main-hero-name"></strong></div>
+            <div class="formation-order">
+              <button type="button" class="formation-command" id="select-leader" aria-pressed="true" title="Выбрать главного героя">
+                <svg class="icon" aria-hidden="true"><use href="#i-heroes"></use></svg><span>Герой</span>
+              </button>
+              <button type="button" class="formation-command" id="select-all" aria-pressed="false" title="Весь живой отряд атакует одну цель">
+                <svg class="icon" aria-hidden="true"><use href="#i-team"></use></svg><span>Весь отряд</span>
+              </button>
+            </div>
             <button type="button" class="fart-button" id="fart-button" aria-label="Пукнуть. Удерживайте для заряда.">
               <span class="fart-button-fill" aria-hidden="true"></span>
               <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg>
@@ -152,6 +163,11 @@
             <button type="button" class="action compact" id="battle-action" hidden></button>
           </div>
         </section>
+
+        <div class="formation-status" aria-label="Команда атаки">
+          <div><svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg><strong id="attack-order"></strong></div>
+          <small id="opponent-order"></small>
+        </div>
 
         <section class="gas-panel" aria-label="Атаки газом">
           <div class="gas-header">
@@ -199,6 +215,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <input type="file" id="import-file" accept=".json,application/json,text/plain" hidden>
   <input type="file" id="sound-file" accept="audio/mpeg,.mp3" hidden>
+  <input type="file" id="music-file" accept="audio/mpeg,.mp3" hidden>
   <noscript>Включите JavaScript, чтобы начать игру.</noscript>
 </body>
 </html>

@@ -29,3 +29,6 @@ jobs:
             fi
           done
           echo "Все проверки пройдены!"
+
+      - name: Check game and GitHub Pages files
+        run: node --test
