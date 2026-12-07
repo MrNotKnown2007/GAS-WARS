@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130f20">
+  <meta name="description" content="Пердёж 3000 — юмористическая RPG-кликер с пятью мирами и отрядом газовых героев.">
+  <title>PERDEZH 3000 — Monster Fart</title>
+  <link rel="icon" href="assets/item-8.png">
+  <link rel="preload" as="image" href="assets/title-backdrop.jpg">
+  <link rel="stylesheet" href="game/game.css">
+  <link rel="stylesheet" href="game/menu.css">
+  <link rel="stylesheet" href="game/world-map.css">
+  <script defer src="game/content.js"></script>
+  <script defer src="game/state.js"></script>
+  <script defer src="game/meta.js"></script>
+  <script defer src="game/combat.js"></script>
+  <script defer src="game/audio.js"></script>
+  <script defer src="game/fart-fx.js"></script>
+  <script defer src="game/scene.js"></script>
+  <script defer src="game/world-map.js"></script>
+  <script defer src="game/ui.js"></script>
+</head>
+<body>
+  <svg class="symbol-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-heroes" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 4 8.5 8 11 4-2.5 8-6 8-11V5z"/><path d="M8 11h8m-4-4v8"/></symbol>
+    <symbol id="i-upgrades" viewBox="0 0 24 24"><path d="M12 21V3m-7 7 7-7 7 7M7 17l5-5 5 5"/></symbol>
+    <symbol id="i-shop" viewBox="0 0 24 24"><path d="M4 10v10h16V10M2 10l3-6h14l3 6M2 10c0 4 5 4 5 1 0 3 5 3 5 0 0 3 5 3 5 0 0 3 5 3 5-1M9 20v-4h6v4"/></symbol>
+    <symbol id="i-artifacts" viewBox="0 0 24 24"><path d="m12 2 7 6v8l-7 6-7-6V8zM5 8l7 4 7-4m-7 4v10M12 2v10"/></symbol>
+    <symbol id="i-prestige" viewBox="0 0 24 24"><path d="M12 2c1 5 4 8 9 10-5 1-8 4-9 10-1-6-4-9-9-10 5-2 8-5 9-10Zm6 1v4m-2-2h4M5 17v4m-2-2h4"/></symbol>
+    <symbol id="i-modes" viewBox="0 0 24 24"><path d="M3 21V9l3-5h12l3 5v12M3 21h18m-14 0v-7a5 5 0 0 1 10 0v7M8 4V2m8 2V2"/></symbol>
+    <symbol id="i-quests" viewBox="0 0 24 24"><path d="M9 4H5v18h14V4h-4M9 2h6v4H9zM8 11l1 1 2-2m2 1h3m-8 6 1 1 2-2m2 1h3"/></symbol>
+    <symbol id="i-achievements" viewBox="0 0 24 24"><path d="M8 3h8v8c0 3-2 5-4 5s-4-2-4-5zM8 5H3v3c0 3 2 5 5 5m8-8h5v3c0 3-2 5-5 5m-4 3v5m-5 0h10"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 2-1 3-2 1-3-1-2 4 2 2v2l-2 2 2 4 3-1 2 1 1 3h4l1-3 2-1 3 1 2-4-2-2v-2l2-2-2-4-3 1-2-1-1-3z"/></symbol>
+    <symbol id="i-world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/></symbol>
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="m5 17 10-11 6-3-2 7L8 20m-5-5 6 6m-2-3-4 4"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-12h-8z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 17a4 4 0 0 1 0-8 6 6 0 0 1 11-2 5 5 0 1 1 2 10H6Zm1 4h8m3 0h3"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2c2 5 6 7 6 12a6 6 0 0 1-12 0c0-3 2-5 2-7 2 1 3 3 3 5 2-2 3-6 1-10Z"/><path d="M13 14c2 3 1 6-1 6-3 0-3-4 1-6Z"/></symbol>
+    <symbol id="i-nuke" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="m10 8-2-4m6 4 2-4m0 10 4 2m-5 1 2 3m-9-6-4 2m5 1-2 3"/></symbol>
+    <symbol id="i-storm" viewBox="0 0 24 24"><path d="M2 5h15a2 2 0 1 0-2-2M3 10h17a2 2 0 1 1-2 2M6 15h8a2 2 0 1 1-2 2M10 21h4"/></symbol>
+    <symbol id="i-turbo" viewBox="0 0 24 24"><path d="m3 5 7 7-7 7m8-14 7 7-7 7m7-14 4 4m-4 10 4-4"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 8h-4a2 2 0 1 0 0 4h2a2 2 0 1 1 0 4H9m3-10v12"/></symbol>
+    <symbol id="i-pressure" viewBox="0 0 24 24"><path d="M4.6 18a9 9 0 1 1 14.8 0ZM12 14l4-5M6 12h1m5-6v1m6 5h1"/><circle cx="12" cy="14" r="1"/></symbol>
+    <symbol id="i-heavy" viewBox="0 0 24 24"><path d="M4 19c-4-1-3-7 1-7-1-4 3-7 6-4 2-4 9-3 9 3 4 1 3 8-1 8Z"/><path d="m9 15 1 1m4-3 2 1"/></symbol>
+    <symbol id="i-poison" viewBox="0 0 24 24"><path d="M12 3c4 6 7 9 7 12a7 7 0 0 1-14 0c0-3 3-6 7-12Z"/><path d="M9 15c0 2 1 3 3 3M5 4l1 2m12-2-1 2"/></symbol>
+    <symbol id="i-jet" viewBox="0 0 24 24"><path d="M3 8h12l-3-3m3 3-3 3M9 16h12l-3-3m3 3-3 3M3 16h3"/></symbol>
+    <symbol id="i-forge" viewBox="0 0 24 24"><path d="m3 4 6 1 4 4-4 4-4-4Zm9 8 8 8-2 2-8-8M14 4l6 1-1 6-3-3-3 3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8z"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24"><path d="M12 5H4v14h8m-2-7h11m-4-4 4 4-4 4"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8m-15-1v11h12V10m-8 11v-6h4v6"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm13-1a6 6 0 0 1 0 8m2-10a9 9 0 0 1 0 12"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.5 7.1 1-5.1 5 .9 7.1-6-3.4-6.1 3.4 1-7.1-5.1-5 7.1-1Z"/></symbol>
+  </svg>
+
+  <main class="title-screen" id="title-screen" aria-label="Главное меню" tabindex="-1">
+    <div class="title-stage">
+      <div class="title-landscape" aria-hidden="true"></div>
+      <div class="title-figures" aria-hidden="true">
+        <img class="title-boss" src="assets/boss-0.png" alt="">
+        <img class="title-gas" src="assets/gas-poison-tail.png" alt="">
+        <img class="title-hero" src="assets/lead-move-0.png" alt="">
+      </div>
+      <div class="title-content" id="menu-options">
+        <div class="title-wordmark">
+          <img class="title-skull" src="assets/item-11.png" alt="">
+          <h1>PERDEZH <em>3000</em><span>MONSTER FART</span></h1>
+        </div>
+        <div class="menu-buttons" aria-label="Действия главного меню">
+          <button type="button" class="menu-button primary" id="menu-play" data-nav="map">
+            <svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg><span>Играть</span>
+          </button>
+          <button type="button" class="menu-button" id="menu-settings" data-open="settings">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>Настройки</span>
+          </button>
+          <button type="button" class="menu-button" id="menu-exit" data-nav="exit">
+            <svg class="icon" aria-hidden="true"><use href="#i-exit"></use></svg><span>Выход</span>
+          </button>
+        </div>
+        <p class="title-progress" id="title-progress"></p>
+      </div>
+      <div class="title-content exit-content" id="exit-content" hidden>
+        <h2>До следующего залпа!</h2>
+        <p id="exit-progress">Прогресс сохранён. Можно закрыть вкладку.</p>
+        <button type="button" class="menu-button primary" id="menu-return" data-nav="menu">
+          <svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg><span>Вернуться в меню</span>
+        </button>
+      </div>
+    </div>
+  </main>
+  <section id="world-map-screen" hidden aria-label="Карта кампании" tabindex="-1"></section>
+
+  <div class="game-shell" id="game-shell" hidden tabindex="-1">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-emblem"><img src="assets/item-11.png" alt=""></span>
+        <div><h1>PERDEZH <em>3000</em></h1><p>MONSTER FART</p></div>
+      </div>
+      <button type="button" class="world-button" id="world-button" aria-label="Карта кампании" title="Открыть карту кампании">
+        <svg class="icon" aria-hidden="true"><use href="#i-world"></use></svg>
+        <span><small id="world-number">Мир 1 / 5</small><strong id="current-world">Пердёжное кладбище</strong></span>
+        <svg class="icon world-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
+      </button>
+      <div class="resources" aria-label="Валюты">
+        <div class="resource" data-currency="gold"><img alt="" src="assets/item-8.png"><div><small>Золото</small><output id="money-gold">0</output></div></div>
+        <div class="resource" data-currency="diamonds"><img alt="" src="assets/item-9.png"><div><small>Алмазы</small><output id="money-diamonds">0</output></div></div>
+        <div class="resource" data-currency="crystals"><img alt="" src="assets/item-7.png"><div><small>Кристаллы</small><output id="money-crystals">0</output></div></div>
+        <div class="resource" data-currency="scrolls"><img alt="" src="assets/item-6.png"><div><small>Свитки</small><output id="money-scrolls">0</output></div></div>
+      </div>
+      <button type="button" class="settings-button icon-button" data-open="settings" title="Настройки и сохранения" aria-label="Настройки и сохранения">
+        <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+      </button>
+    </header>
+
+    <main class="game-layout">
+      <div class="battle-column">
+        <section class="arena" id="arena" aria-label="Поле боя">
+          <div class="arena-art" aria-hidden="true"></div>
+          <div class="arena-shade" aria-hidden="true"></div>
+          <canvas id="battle-scene" aria-hidden="true"></canvas>
+          <div class="arena-hud">
+            <div class="ar-progress">
+              <div><span class="battle-label" id="battle-label">Кампания</span><strong id="stage-number">Этап 1</strong></div>
+              <div class="stage-trail" id="stage-trail" aria-label="Прогресс мира"></div>
+            </div>
+            <div class="enemy-hud" id="enemy-hud">
+              <div class="enemy-heading"><span id="enemy-kicker">Противник</span><span id="boss-timer" hidden></span></div>
+              <h2 id="enemy-name">Скелет</h2>
+              <div class="health" id="enemy-health" role="progressbar" aria-label="Здоровье противника" aria-valuemin="0" aria-valuemax="100">
+                <i id="hp-fill"></i><span id="hp-number"></span>
+              </div>
+              <small id="enemy-progress"></small>
+            </div>
+          </div>
+          <button type="button" class="target" id="attack-target" aria-label="Атаковать противника"></button>
+          <div class="boss-signal" id="boss-signal" role="status" hidden></div>
+          <div class="speech" id="battle-speech" role="status" hidden>
+            <strong id="speech-speaker"></strong><span id="speech-line"></span>
+          </div>
+          <div class="arena-footer">
+            <div class="hero-tag"><span class="hero-active" aria-hidden="true"></span><strong id="main-hero-name"></strong></div>
+            <button type="button" class="fart-button" id="fart-button" aria-label="Пукнуть. Удерживайте для заряда.">
+              <span class="fart-button-fill" aria-hidden="true"></span>
+              <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg>
+              <strong id="fart-button-label">ПУК!</strong><kbd aria-hidden="true">Пробел</kbd>
+            </button>
+            <button type="button" class="action compact" id="battle-action" hidden></button>
+          </div>
+        </section>
+
+        <section class="gas-panel" aria-label="Атаки газом">
+          <div class="gas-header">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-pressure"></use></svg> Давление</h2>
+            <div class="pressure" id="pressure" role="progressbar" aria-label="Давление" aria-valuemin="0" aria-valuemax="100">
+              <i id="pressure-fill"></i><strong id="pressure-value"></strong>
+            </div>
+            <strong class="gas-combo" id="gas-combo" hidden></strong>
+          </div>
+          <div class="gas-list" id="gas-list"></div>
+          <div class="gas-detail"><p id="gas-detail"></p><span id="charge-tip">Удерживай кнопку, чтобы зарядить пук</span></div>
+        </section>
+
+        <section class="skills-panel" aria-label="Способности">
+          <div class="skills-title"><h2>Способности</h2><button class="text-button" type="button" data-open="upgrades">Улучшить <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg></button></div>
+          <div class="skills" id="skill-list"></div>
+          <div class="skill-detail" id="skill-detail" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <aside class="management" aria-label="Развитие отряда">
+        <div class="management-top">
+          <div><h2>Отряд</h2><span id="squad-count"></span></div>
+          <button type="button" class="text-button squad-upgrades" data-tab="upgrades">Улучшения <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+          <button type="button" class="text-button return-to-battle" data-act="battle">К бою <svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg></button>
+        </div>
+        <div class="combat-stats" aria-label="Боевые характеристики">
+          <div><span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-sword"></use></svg></span><span><small>Урон клика</small><strong id="stat-click">0</strong></span></div>
+          <div><span class="stat-icon mint"><svg class="icon" aria-hidden="true"><use href="#i-bolt"></use></svg></span><span><small>Урон отряда/с</small><strong id="stat-dps">0</strong></span></div>
+        </div>
+        <div id="panel" class="panel"></div>
+      </aside>
+
+      <nav class="tabs" aria-label="Разделы игры" id="tabs"></nav>
+    </main>
+  </div>
+
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="dialog-header">
+      <h2 id="modal-title"></h2>
+      <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg></button></form>
+    </div>
+    <div id="modal-body" class="dialog-body"></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="import-file" accept=".json,application/json,text/plain" hidden>
+  <input type="file" id="sound-file" accept="audio/mpeg,.mp3" hidden>
+  <noscript>Включите JavaScript, чтобы начать игру.</noscript>
+</body>
+</html>
